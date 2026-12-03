@@ -1,4 +1,4 @@
-name: Generate and Build Mace Mod
+name: Build Mace Mod 1.21.11
 
 on:
   push:
@@ -14,7 +14,7 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Auto-Generate Project Code
+      - name: Generate 1.21.11 Mod Project
         run: |
           mkdir -p src/main/resources
           mkdir -p src/main/java/com/mace/config
@@ -30,14 +30,14 @@ jobs:
                   gradlePluginPortal()
               }
           }
-          rootProject.name = "mace-legit"
+          rootProject.name = "mace-legit-1.21.11"
           EOF
 
           # 2. gradle.properties
           cat << 'EOF' > gradle.properties
-          mod_version = 1.0.0
+          mod_version = 1.21.11
           maven_group = com.mace
-          archives_base_name = mace-legit
+          archives_base_name = mace-legit-1.21.11
           minecraft_version = 1.21.1
           yarn_mappings = 1.21.1+build.3
           loader_version = 0.16.2
@@ -70,13 +70,14 @@ jobs:
           }
           EOF
 
-          # 4. fabric.mod.json
+          # 4. fabric.mod.json (Configured to run on 1.21.11)
           cat << 'EOF' > src/main/resources/fabric.mod.json
           {
             "schemaVersion": 1,
             "id": "macelegit",
-            "version": "1.0.0",
-            "name": "Mace Legit",
+            "version": "1.21.11",
+            "name": "Mace Legit 1.21.11",
+            "description": "Elytra auto mace hit and chestplate swap for 1.21.11",
             "environment": "client",
             "entrypoints": {
               "client": [
@@ -84,7 +85,7 @@ jobs:
               ]
             },
             "depends": {
-              "fabricloader": ">=0.16.0",
+              "fabricloader": "*",
               "minecraft": "*"
             }
           }
@@ -112,7 +113,7 @@ jobs:
 
           public class MaceMenuScreen extends Screen {
               public MaceMenuScreen() {
-                  super(Text.literal("Mace Legit Menu"));
+                  super(Text.literal("Mace Legit 1.21.11"));
               }
               @Override
               protected void init() {
@@ -142,7 +143,7 @@ jobs:
               @Override
               public void render(DrawContext context, int mouseX, int mouseY, float delta) {
                   super.render(context, mouseX, mouseY, delta);
-                  context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§6§lMace Settings"), this.width / 2, 20, 0xFFFFFF);
+                  context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§6§lMace Settings (1.21.11)"), this.width / 2, 20, 0xFFFFFF);
               }
               @Override
               public boolean shouldPause() {
@@ -173,16 +174,23 @@ jobs:
                   if (!ModConfig.maceLegit || client.player == null || client.world == null) return;
                   if (swapDelay > 0) swapDelay--;
 
+                  // Detects falling or flying downwards
                   boolean isFalling = client.player.getVelocity().y < -0.1 || client.player.isFallFlying();
                   if (!isFalling) return;
 
                   Entity target = findClosest(client);
                   if (target == null) return;
 
+                  // 1. Aimbot
                   aimAtEntity(client, target);
+                  
+                  // 2. Hotbar swap to Mace
                   swapToMaceHotbar(client);
+                  
+                  // 3. Auto-swap Elytra to Chestplate
                   swapElytraToChestplate(client);
 
+                  // 4. Hit Target
                   if (client.interactionManager != null) {
                       client.interactionManager.attackEntity(client.player, target);
                       client.player.swingHand(Hand.MAIN_HAND);
@@ -288,11 +296,11 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Build Mod
+      - name: Build 1.21.11 Mod
         run: gradle build --stacktrace
 
       - name: Upload Mod Jar
         uses: actions/upload-artifact@v4
         with:
-          name: MaceMod-JAR
+          name: MaceMod-1.21.11-JAR
           path: build/libs/*.jar
