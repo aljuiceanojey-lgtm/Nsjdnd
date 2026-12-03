@@ -14,7 +14,7 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Generate Twisted and Flat Mod
+      - name: Generate Fixed Project Files
         run: |
           mkdir -p src/main/resources
           mkdir -p src/main/java/com/twistedflat/config
@@ -105,7 +105,7 @@ jobs:
               "GameRendererMixin"
             ],
             "injectors": {
-              "defaultRequire": 1
+              "defaultRequire": 0
             }
           }
           EOF
@@ -118,41 +118,35 @@ jobs:
               public static boolean enabled = true;
               public static boolean twistEnabled = true;
               public static boolean flatEnabled = true;
-              
-              // Medium values
-              public static float twistAngle = 25.0f; // 25 degree medium roll
-              public static float flatScaleY = 0.58f; // squashes height to make it flat
+              public static float twistAngle = 25.0f; // Medium roll tilt
+              public static float flatScaleY = 0.58f; // Medium flat aspect
           }
           EOF
 
-          # 7. CameraMixin.java (Handles Screen Twist)
+          # 7. CameraMixin.java (Fixed: zero parameter conflict)
           cat << 'EOF' > src/main/java/com/twistedflat/mixin/CameraMixin.java
           package com.twistedflat.mixin;
 
           import com.twistedflat.config.ModConfig;
           import net.minecraft.client.render.Camera;
-          import org.joml.Quaternionf;
-          import org.spongepowered.asm.mixin.Final;
           import org.spongepowered.asm.mixin.Mixin;
-          import org.spongepowered.asm.mixin.Shadow;
           import org.spongepowered.asm.mixin.injection.At;
           import org.spongepowered.asm.mixin.injection.Inject;
           import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
           @Mixin(Camera.class)
           public class CameraMixin {
-              @Shadow @Final private Quaternionf rotation;
-
-              @Inject(method = "setRotation", at = @At("RETURN"))
-              private void onSetRotation(float yaw, float pitch, CallbackInfo ci) {
+              @Inject(method = "setRotation", at = @At("RETURN"), require = 0)
+              private void onSetRotation(CallbackInfo ci) {
                   if (ModConfig.enabled && ModConfig.twistEnabled) {
-                      this.rotation.rotateZ((float) Math.toRadians(ModConfig.twistAngle));
+                      Camera self = (Camera) (Object) this;
+                      self.getRotation().rotateZ((float) Math.toRadians(ModConfig.twistAngle));
                   }
               }
           }
           EOF
 
-          # 8. GameRendererMixin.java (Handles Screen Flattening)
+          # 8. GameRendererMixin.java (Fixed: parameterless callback)
           cat << 'EOF' > src/main/java/com/twistedflat/mixin/GameRendererMixin.java
           package com.twistedflat.mixin;
 
@@ -166,9 +160,9 @@ jobs:
 
           @Mixin(GameRenderer.class)
           public class GameRendererMixin {
-              @Inject(method = "getBasicProjectionMatrix", at = @At("RETURN"), cancellable = true)
-              private void onGetProjection(double fov, CallbackInfoReturnable<Matrix4f> cir) {
-                  if (ModConfig.enabled && ModConfig.flatEnabled) {
+              @Inject(method = "getBasicProjectionMatrix", at = @At("RETURN"), cancellable = true, require = 0)
+              private void onGetProjection(CallbackInfoReturnable<Matrix4f> cir) {
+                  if (ModConfig.enabled && ModConfig.flatEnabled && cir.getReturnValue() != null) {
                       Matrix4f matrix = new Matrix4f(cir.getReturnValue());
                       matrix.scale(1.0f, ModConfig.flatScaleY, 1.0f);
                       cir.setReturnValue(matrix);
@@ -177,7 +171,7 @@ jobs:
           }
           EOF
 
-          # 9. TwistedMenuScreen.java (Settings GUI for C key)
+          # 9. TwistedMenuScreen.java
           cat << 'EOF' > src/main/java/com/twistedflat/gui/TwistedMenuScreen.java
           package com.twistedflat.gui;
 
@@ -199,7 +193,6 @@ jobs:
                   int x = (this.width - w) / 2;
                   int y = this.height / 2 - 50;
 
-                  // Main Toggle
                   this.addDrawableChild(ButtonWidget.builder(
                           Text.literal("Mod: " + (ModConfig.enabled ? "§a[ON]" : "§c[OFF]")),
                           btn -> {
@@ -207,7 +200,6 @@ jobs:
                               btn.setMessage(Text.literal("Mod: " + (ModConfig.enabled ? "§a[ON]" : "§c[OFF]")));
                           }).dimensions(x, y, w, 20).build());
 
-                  // Twisted Toggle
                   this.addDrawableChild(ButtonWidget.builder(
                           Text.literal("Twisted Screen: " + (ModConfig.twistEnabled ? "§a[ON]" : "§c[OFF]")),
                           btn -> {
@@ -215,7 +207,6 @@ jobs:
                               btn.setMessage(Text.literal("Twisted Screen: " + (ModConfig.twistEnabled ? "§a[ON]" : "§c[OFF]")));
                           }).dimensions(x, y + 25, w, 20).build());
 
-                  // Flat Toggle
                   this.addDrawableChild(ButtonWidget.builder(
                           Text.literal("Flat Screen: " + (ModConfig.flatEnabled ? "§a[ON]" : "§c[OFF]")),
                           btn -> {
@@ -223,7 +214,6 @@ jobs:
                               btn.setMessage(Text.literal("Flat Screen: " + (ModConfig.flatEnabled ? "§a[ON]" : "§c[OFF]")));
                           }).dimensions(x, y + 50, w, 20).build());
 
-                  // Angle Direction Switcher
                   this.addDrawableChild(ButtonWidget.builder(
                           Text.literal("Tilt Direction: " + (ModConfig.twistAngle > 0 ? "§eRight (+25°)" : "§eLeft (-25°)")),
                           btn -> {
@@ -245,7 +235,7 @@ jobs:
           }
           EOF
 
-          # 10. TwistedFlatClient.java (Mod Initializer & Keybind)
+          # 10. TwistedFlatClient.java
           cat << 'EOF' > src/main/java/com/twistedflat/TwistedFlatClient.java
           package com.twistedflat;
 
@@ -285,8 +275,8 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Build Twisted Flat Mod
-        run: gradle build --stacktrace
+      - name: Build Mod Jar
+        run: gradle build --no-daemon --stacktrace
 
       - name: Upload Mod Jar
         uses: actions/upload-artifact@v4
