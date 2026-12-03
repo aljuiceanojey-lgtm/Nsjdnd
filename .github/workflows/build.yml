@@ -1,4 +1,4 @@
-name: Build Mace Mod 1.21.11
+name: Build Twisted Flat Mod
 
 on:
   push:
@@ -14,12 +14,12 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Generate 1.21.11 Mod Project
+      - name: Generate Twisted and Flat Mod
         run: |
           mkdir -p src/main/resources
-          mkdir -p src/main/java/com/mace/config
-          mkdir -p src/main/java/com/mace/gui
-          mkdir -p src/main/java/com/mace/logic
+          mkdir -p src/main/java/com/twistedflat/config
+          mkdir -p src/main/java/com/twistedflat/gui
+          mkdir -p src/main/java/com/twistedflat/mixin
 
           # 1. settings.gradle
           cat << 'EOF' > settings.gradle
@@ -30,14 +30,14 @@ jobs:
                   gradlePluginPortal()
               }
           }
-          rootProject.name = "mace-legit-1.21.11"
+          rootProject.name = "twisted-flat"
           EOF
 
           # 2. gradle.properties
           cat << 'EOF' > gradle.properties
-          mod_version = 1.21.11
-          maven_group = com.mace
-          archives_base_name = mace-legit-1.21.11
+          mod_version = 1.0.0
+          maven_group = com.twistedflat
+          archives_base_name = twisted-flat-1.21.11
           minecraft_version = 1.21.1
           yarn_mappings = 1.21.1+build.3
           loader_version = 0.16.2
@@ -59,7 +59,7 @@ jobs:
               minecraft "com.mojang:minecraft:${project.minecraft_version}"
               mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
               modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-              modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+              modImplementation "net.fabricmc:fabric-api:${project.fabric_version}"
           }
           tasks.withType(JavaCompile).configureEach {
               it.options.release = 21
@@ -70,20 +70,22 @@ jobs:
           }
           EOF
 
-          # 4. fabric.mod.json (Configured to run on 1.21.11)
+          # 4. fabric.mod.json
           cat << 'EOF' > src/main/resources/fabric.mod.json
           {
             "schemaVersion": 1,
-            "id": "macelegit",
-            "version": "1.21.11",
-            "name": "Mace Legit 1.21.11",
-            "description": "Elytra auto mace hit and chestplate swap for 1.21.11",
+            "id": "twistedflat",
+            "version": "1.0.0",
+            "name": "Twisted Flat Screen",
             "environment": "client",
             "entrypoints": {
               "client": [
-                "com.mace.MaceMod"
+                "com.twistedflat.TwistedFlatClient"
               ]
             },
+            "mixins": [
+              "twistedflat.mixins.json"
+            ],
             "depends": {
               "fabricloader": "*",
               "minecraft": "*"
@@ -91,60 +93,151 @@ jobs:
           }
           EOF
 
-          # 5. ModConfig.java
-          cat << 'EOF' > src/main/java/com/mace/config/ModConfig.java
-          package com.mace.config;
-          public class ModConfig {
-              public static boolean maceLegit = false;
-              public static boolean targetMobs = true;
-              public static boolean targetPlayers = true;
-              public static double reach = 4.5;
+          # 5. twistedflat.mixins.json
+          cat << 'EOF' > src/main/resources/twistedflat.mixins.json
+          {
+            "required": true,
+            "minVersion": "0.8",
+            "package": "com.twistedflat.mixin",
+            "compatibilityLevel": "JAVA_21",
+            "client": [
+              "CameraMixin",
+              "GameRendererMixin"
+            ],
+            "injectors": {
+              "defaultRequire": 1
+            }
           }
           EOF
 
-          # 6. MaceMenuScreen.java
-          cat << 'EOF' > src/main/java/com/mace/gui/MaceMenuScreen.java
-          package com.mace.gui;
-          import com.mace.config.ModConfig;
+          # 6. ModConfig.java
+          cat << 'EOF' > src/main/java/com/twistedflat/config/ModConfig.java
+          package com.twistedflat.config;
+
+          public class ModConfig {
+              public static boolean enabled = true;
+              public static boolean twistEnabled = true;
+              public static boolean flatEnabled = true;
+              
+              // Medium values
+              public static float twistAngle = 25.0f; // 25 degree medium roll
+              public static float flatScaleY = 0.58f; // squashes height to make it flat
+          }
+          EOF
+
+          # 7. CameraMixin.java (Handles Screen Twist)
+          cat << 'EOF' > src/main/java/com/twistedflat/mixin/CameraMixin.java
+          package com.twistedflat.mixin;
+
+          import com.twistedflat.config.ModConfig;
+          import net.minecraft.client.render.Camera;
+          import org.joml.Quaternionf;
+          import org.spongepowered.asm.mixin.Final;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.Shadow;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+          @Mixin(Camera.class)
+          public class CameraMixin {
+              @Shadow @Final private Quaternionf rotation;
+
+              @Inject(method = "setRotation", at = @At("RETURN"))
+              private void onSetRotation(float yaw, float pitch, CallbackInfo ci) {
+                  if (ModConfig.enabled && ModConfig.twistEnabled) {
+                      this.rotation.rotateZ((float) Math.toRadians(ModConfig.twistAngle));
+                  }
+              }
+          }
+          EOF
+
+          # 8. GameRendererMixin.java (Handles Screen Flattening)
+          cat << 'EOF' > src/main/java/com/twistedflat/mixin/GameRendererMixin.java
+          package com.twistedflat.mixin;
+
+          import com.twistedflat.config.ModConfig;
+          import net.minecraft.client.render.GameRenderer;
+          import org.joml.Matrix4f;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+          @Mixin(GameRenderer.class)
+          public class GameRendererMixin {
+              @Inject(method = "getBasicProjectionMatrix", at = @At("RETURN"), cancellable = true)
+              private void onGetProjection(double fov, CallbackInfoReturnable<Matrix4f> cir) {
+                  if (ModConfig.enabled && ModConfig.flatEnabled) {
+                      Matrix4f matrix = new Matrix4f(cir.getReturnValue());
+                      matrix.scale(1.0f, ModConfig.flatScaleY, 1.0f);
+                      cir.setReturnValue(matrix);
+                  }
+              }
+          }
+          EOF
+
+          # 9. TwistedMenuScreen.java (Settings GUI for C key)
+          cat << 'EOF' > src/main/java/com/twistedflat/gui/TwistedMenuScreen.java
+          package com.twistedflat.gui;
+
+          import com.twistedflat.config.ModConfig;
           import net.minecraft.client.gui.DrawContext;
           import net.minecraft.client.gui.screen.Screen;
           import net.minecraft.client.gui.widget.ButtonWidget;
           import net.minecraft.text.Text;
 
-          public class MaceMenuScreen extends Screen {
-              public MaceMenuScreen() {
-                  super(Text.literal("Mace Legit 1.21.11"));
+          public class TwistedMenuScreen extends Screen {
+
+              public TwistedMenuScreen() {
+                  super(Text.literal("Twisted + Flat Menu"));
               }
+
               @Override
               protected void init() {
-                  int x = this.width / 2 - 100;
-                  int y = this.height / 2 - 40;
-                  this.addDrawableChild(ButtonWidget.builder(
-                          Text.literal("Mace Legit: " + (ModConfig.maceLegit ? "§a[ON]" : "§c[OFF]")),
-                          btn -> {
-                              ModConfig.maceLegit = !ModConfig.maceLegit;
-                              btn.setMessage(Text.literal("Mace Legit: " + (ModConfig.maceLegit ? "§a[ON]" : "§c[OFF]")));
-                          }).dimensions(x, y, 200, 20).build());
+                  int w = 200;
+                  int x = (this.width - w) / 2;
+                  int y = this.height / 2 - 50;
 
+                  // Main Toggle
                   this.addDrawableChild(ButtonWidget.builder(
-                          Text.literal("Target Mobs: " + (ModConfig.targetMobs ? "§a[ON]" : "§c[OFF]")),
+                          Text.literal("Mod: " + (ModConfig.enabled ? "§a[ON]" : "§c[OFF]")),
                           btn -> {
-                              ModConfig.targetMobs = !ModConfig.targetMobs;
-                              btn.setMessage(Text.literal("Target Mobs: " + (ModConfig.targetMobs ? "§a[ON]" : "§c[OFF]")));
-                          }).dimensions(x, y + 25, 200, 20).build());
+                              ModConfig.enabled = !ModConfig.enabled;
+                              btn.setMessage(Text.literal("Mod: " + (ModConfig.enabled ? "§a[ON]" : "§c[OFF]")));
+                          }).dimensions(x, y, w, 20).build());
 
+                  // Twisted Toggle
                   this.addDrawableChild(ButtonWidget.builder(
-                          Text.literal("Target Players: " + (ModConfig.targetPlayers ? "§a[ON]" : "§c[OFF]")),
+                          Text.literal("Twisted Screen: " + (ModConfig.twistEnabled ? "§a[ON]" : "§c[OFF]")),
                           btn -> {
-                              ModConfig.targetPlayers = !ModConfig.targetPlayers;
-                              btn.setMessage(Text.literal("Target Players: " + (ModConfig.targetPlayers ? "§a[ON]" : "§c[OFF]")));
-                          }).dimensions(x, y + 50, 200, 20).build());
+                              ModConfig.twistEnabled = !ModConfig.twistEnabled;
+                              btn.setMessage(Text.literal("Twisted Screen: " + (ModConfig.twistEnabled ? "§a[ON]" : "§c[OFF]")));
+                          }).dimensions(x, y + 25, w, 20).build());
+
+                  // Flat Toggle
+                  this.addDrawableChild(ButtonWidget.builder(
+                          Text.literal("Flat Screen: " + (ModConfig.flatEnabled ? "§a[ON]" : "§c[OFF]")),
+                          btn -> {
+                              ModConfig.flatEnabled = !ModConfig.flatEnabled;
+                              btn.setMessage(Text.literal("Flat Screen: " + (ModConfig.flatEnabled ? "§a[ON]" : "§c[OFF]")));
+                          }).dimensions(x, y + 50, w, 20).build());
+
+                  // Angle Direction Switcher
+                  this.addDrawableChild(ButtonWidget.builder(
+                          Text.literal("Tilt Direction: " + (ModConfig.twistAngle > 0 ? "§eRight (+25°)" : "§eLeft (-25°)")),
+                          btn -> {
+                              ModConfig.twistAngle = -ModConfig.twistAngle;
+                              btn.setMessage(Text.literal("Tilt Direction: " + (ModConfig.twistAngle > 0 ? "§eRight (+25°)" : "§eLeft (-25°)")));
+                          }).dimensions(x, y + 75, w, 20).build());
               }
+
               @Override
               public void render(DrawContext context, int mouseX, int mouseY, float delta) {
                   super.render(context, mouseX, mouseY, delta);
-                  context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§6§lMace Settings (1.21.11)"), this.width / 2, 20, 0xFFFFFF);
+                  context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("§6§lTwisted & Flat Settings"), this.width / 2, 25, 0xFFFFFF);
               }
+
               @Override
               public boolean shouldPause() {
                   return false;
@@ -152,116 +245,11 @@ jobs:
           }
           EOF
 
-          # 7. MaceCombat.java
-          cat << 'EOF' > src/main/java/com/mace/logic/MaceCombat.java
-          package com.mace.logic;
-          import com.mace.config.ModConfig;
-          import net.minecraft.client.MinecraftClient;
-          import net.minecraft.entity.Entity;
-          import net.minecraft.entity.EquipmentSlot;
-          import net.minecraft.entity.LivingEntity;
-          import net.minecraft.entity.mob.MobEntity;
-          import net.minecraft.entity.player.PlayerEntity;
-          import net.minecraft.item.Items;
-          import net.minecraft.screen.slot.SlotActionType;
-          import net.minecraft.util.Hand;
-          import net.minecraft.util.math.Vec3d;
+          # 10. TwistedFlatClient.java (Mod Initializer & Keybind)
+          cat << 'EOF' > src/main/java/com/twistedflat/TwistedFlatClient.java
+          package com.twistedflat;
 
-          public class MaceCombat {
-              private static int swapDelay = 0;
-
-              public static void onClientTick(MinecraftClient client) {
-                  if (!ModConfig.maceLegit || client.player == null || client.world == null) return;
-                  if (swapDelay > 0) swapDelay--;
-
-                  // Detects falling or flying downwards
-                  boolean isFalling = client.player.getVelocity().y < -0.1 || client.player.isFallFlying();
-                  if (!isFalling) return;
-
-                  Entity target = findClosest(client);
-                  if (target == null) return;
-
-                  // 1. Aimbot
-                  aimAtEntity(client, target);
-                  
-                  // 2. Hotbar swap to Mace
-                  swapToMaceHotbar(client);
-                  
-                  // 3. Auto-swap Elytra to Chestplate
-                  swapElytraToChestplate(client);
-
-                  // 4. Hit Target
-                  if (client.interactionManager != null) {
-                      client.interactionManager.attackEntity(client.player, target);
-                      client.player.swingHand(Hand.MAIN_HAND);
-                  }
-              }
-
-              private static Entity findClosest(MinecraftClient client) {
-                  Entity closest = null;
-                  double bestDist = ModConfig.reach;
-                  for (Entity e : client.world.getEntities()) {
-                      if (e == client.player || !(e instanceof LivingEntity living) || !living.isAlive()) continue;
-                      if (e instanceof PlayerEntity && !ModConfig.targetPlayers) continue;
-                      if (e instanceof MobEntity && !ModConfig.targetMobs) continue;
-                      double dist = client.player.distanceTo(e);
-                      if (dist <= bestDist) {
-                          bestDist = dist;
-                          closest = e;
-                      }
-                  }
-                  return closest;
-              }
-
-              private static void swapToMaceHotbar(MinecraftClient client) {
-                  for (int i = 0; i < 9; i++) {
-                      if (client.player.getInventory().getStack(i).isOf(Items.MACE)) {
-                          client.player.getInventory().selectedSlot = i;
-                          break;
-                      }
-                  }
-              }
-
-              private static void swapElytraToChestplate(MinecraftClient client) {
-                  if (swapDelay > 0) return;
-                  if (client.player.getEquippedStack(EquipmentSlot.CHEST).isOf(Items.ELYTRA)) {
-                      for (int slot = 9; slot < 36; slot++) {
-                          var item = client.player.getInventory().getStack(slot).getItem();
-                          if (item == Items.NETHERITE_CHESTPLATE || item == Items.DIAMOND_CHESTPLATE) {
-                              client.interactionManager.clickSlot(
-                                      client.player.playerScreenHandler.syncId,
-                                      slot,
-                                      0,
-                                      SlotActionType.QUICK_MOVE,
-                                      client.player
-                              );
-                              swapDelay = 6;
-                              break;
-                          }
-                      }
-                  }
-              }
-
-              private static void aimAtEntity(MinecraftClient client, Entity target) {
-                  Vec3d eye = client.player.getEyePos();
-                  Vec3d hitPoint = target.getBoundingBox().getCenter();
-                  double dx = hitPoint.x - eye.x;
-                  double dy = hitPoint.y - eye.y;
-                  double dz = hitPoint.z - eye.z;
-                  double xzDist = Math.sqrt(dx * dx + dz * dz);
-                  float yaw = (float) Math.toDegrees(-Math.atan2(dx, dz));
-                  float pitch = (float) Math.toDegrees(-Math.atan2(dy, xzDist));
-                  client.player.setYaw(yaw);
-                  client.player.setPitch(pitch);
-              }
-          }
-          EOF
-
-          # 8. MaceMod.java
-          cat << 'EOF' > src/main/java/com/mace/MaceMod.java
-          package com.mace;
-          import com.mace.gui.MaceMenuScreen;
-          import com.mace.logic.MaceCombat;
+          import com.twistedflat.gui.TwistedMenuScreen;
           import net.fabricmc.api.ClientModInitializer;
           import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
           import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -269,23 +257,24 @@ jobs:
           import net.minecraft.client.util.InputUtil;
           import org.lwjgl.glfw.GLFW;
 
-          public class MaceMod implements ClientModInitializer {
-              private static KeyBinding cKey;
+          public class TwistedFlatClient implements ClientModInitializer {
+              private static KeyBinding menuKey;
+
               @Override
               public void onInitializeClient() {
-                  cKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                          "key.macelegit.menu",
+                  menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                          "key.twistedflat.menu",
                           InputUtil.Type.KEYSYM,
                           GLFW.GLFW_KEY_C,
-                          "category.macelegit"
+                          "category.twistedflat"
                   ));
+
                   ClientTickEvents.END_CLIENT_TICK.register(client -> {
-                      while (cKey.wasPressed()) {
+                      while (menuKey.wasPressed()) {
                           if (client.currentScreen == null) {
-                              client.setScreen(new MaceMenuScreen());
+                              client.setScreen(new TwistedMenuScreen());
                           }
                       }
-                      MaceCombat.onClientTick(client);
                   });
               }
           }
@@ -296,11 +285,11 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Build 1.21.11 Mod
+      - name: Build Twisted Flat Mod
         run: gradle build --stacktrace
 
       - name: Upload Mod Jar
         uses: actions/upload-artifact@v4
         with:
-          name: MaceMod-1.21.11-JAR
+          name: TwistedFlat-1.21.11-JAR
           path: build/libs/*.jar
